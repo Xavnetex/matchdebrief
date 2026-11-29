@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MatchDebrief</title>
+<style>
+  body { margin:0; font-family:"Trebuchet MS",sans-serif; background:#f1f4ee; color:#16261b; }
+  header { background:repeating-linear-gradient(90deg,#1e7a3a 0 60px,#23863f 60px 120px); color:#fff; padding:14px 24px; }
+  header h1 { margin:0; font-size:26px; }
+  main { max-width:760px; margin:16px auto; padding:0 12px; }
+  form, .card { background:#fff; border:2px solid #16261b; border-radius:4px; padding:12px; margin-bottom:12px; }
+  input, select { padding:6px; margin:0 4px 6px 0; border:1px solid #7a8a7d; }
+  button { background:#16261b; color:#ffd23f; border:0; padding:7px 12px; cursor:pointer; }
+  .score { display:flex; justify-content:center; gap:14px; align-items:center; font-size:19px; font-weight:bold; }
+  .score b { background:#16261b; color:#ffd23f; padding:4px 14px; font-family:monospace; font-size:22px; }
+  .meta { text-align:center; color:#5c6b5f; font-size:13px; margin:6px 0; }
+  #error { color:#b00020; min-height:1em; }
+</style>
+</head>
+<body>
+<header><h1>⚽ MatchDebrief</h1>Maç sonrası notlar defteri</header>
+<main>
+  <form id="match">
+    <input id="team" placeholder="Takım" required>
+    <input id="gf" type="number" min="0" placeholder="Gol" style="width:55px" required>
+    <input id="ga" type="number" min="0" placeholder="Gol" style="width:55px" required>
+    <input id="opp" placeholder="Rakip" required>
+    <input id="date" type="date" required>
+    <select id="type"><option value="IZLENDI">İzledim</option><option value="OYNANDI">Oynadım</option></select><br>
+    <input id="tactic" placeholder="Taktik notu" style="width:46%">
+    <input id="perf" placeholder="Performans notu" style="width:46%">
+    <button>Maçı kaydet</button>
+    <div id="error"></div>
+  </form>
+  <div class="card"><input id="sumTeam" placeholder="Takım adı"> <button id="sumBtn">Takım özeti</button> <span id="summary"></span></div>
+  <div id="list"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+};
+
+async function send(url, method, body) {
+  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body) });
+  $('error').textContent = res.ok ? '' : (await res.json()).hata || 'Hata ' + res.status;
+  await load();
+  return res.ok;
+}
+
+async function load() {
+  const matches = await (await fetch('/api/matches')).json();
+  $('list').replaceChildren(...matches.map(m => {
+    const card = el('div', undefined, 'card');
+    const score = el('div', undefined, 'score');
+    score.append(el('span', m.team), el('b', m.goalsFor + ' - ' + m.goalsAgainst), el('span', m.opponent));
+    card.append(score, el('div', `${m.playedOn} · ${m.type === 'IZLENDI' ? 'İzledim' : 'Oynadım'} · Sonuç: ${m.result}`, 'meta'));
+    if (m.tacticNote) card.append(el('div', 'Taktik: ' + m.tacticNote));
+    if (m.performanceNote) card.append(el('div', 'Performans: ' + m.performanceNote));
+    m.highlights.forEach(h => card.append(el('div', `⏱ ${h.minuteNo}' ${h.description}`)));
+    const add = el('button', '+ Öne çıkan an');
+    add.onclick = () => {
+      const minute = el('input'); minute.type = 'number'; minute.placeholder = 'Dk';
+      const text = el('input'); text.placeholder = 'Ne oldu?';
+      const ok = el('button', 'Ekle');
+      ok.onclick = () => send(`/api/matches/${m.id}/highlights`, 'POST', { minuteNo: +minute.value, description: text.value });
+      add.replaceWith(minute, text, ok);
+    };
+    const del = el('button', 'Sil');
+    del.onclick = () => send('/api/matches/' + m.id, 'DELETE');
+    card.append(add, ' ', del);
+    return card;
+  }));
+}
+
+$('match').onsubmit = async e => {
+  e.preventDefault();
+  const ok = await send('/api/matches', 'POST', { team: $('team').value, opponent: $('opp').value,
+    goalsFor: +$('gf').value, goalsAgainst: +$('ga').value, playedOn: $('date').value, type: $('type').value,
+    tacticNote: $('tactic').value, performanceNote: $('perf').value });
+  if (ok) e.target.reset();
+};
+
+$('sumBtn').onclick = async () => {
+  const s = await (await fetch('/api/summary?team=' + encodeURIComponent($('sumTeam').value))).json();
+  $('summary').textContent = `${s.played} maç · ${s.wins}G ${s.draws}B ${s.losses}M · ${s.goalsFor}-${s.goalsAgainst} · ${s.points} puan`;
+};
+
+load();
+</script>
+</body>
+</html>
